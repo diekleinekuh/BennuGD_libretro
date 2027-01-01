@@ -367,5 +367,6 @@ exit:
     bgd_free( appname           );
 
     bgd_malloc_cleanup();
+    log_cb(RETRO_LOG_INFO, "bgdi_main ended\n");
     return ret;
 }

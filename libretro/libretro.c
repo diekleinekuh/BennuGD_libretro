@@ -15,7 +15,8 @@
 
 static struct retro_vfs_interface_info retro_vfs_interface_info = { 3, NULL};
 
-static retro_usec_t frametime_usec;
+static retro_usec_t frametime_usec = 0;
+static retro_usec_t monotonic_time = 0;
 static bool use_audio_callback;
 static void* audio_mixbuf;
 static const size_t audio_frame_size=2*sizeof(int16_t);
@@ -27,6 +28,11 @@ static struct retro_perf_callback retro_perf_interface;
 
 uint64_t retro_get_microseconds()
 {
+    if (monotonic_time>0)
+    {
+        return monotonic_time;
+    }
+
     if (retro_perf_interface.get_time_usec)
     {
         return retro_perf_interface.get_time_usec();
@@ -327,7 +333,7 @@ static void set_core_options()
             .info = "Scaling in pixels",
             .default_value = "20",
             .values = { D_PX(""), D_PX("1"), D_PX("2"), D_PX("3"), D_PX("4"), D_PX("5"), D_PX("6"), D_PX("7"), D_PX("8"), D_PX("9"), { "100", "100px"},{ NULL, NULL} }
-        },        
+        },
         get_mouse_button_mapping(0),
         get_mouse_button_mapping(1),
         get_mouse_button_mapping(2),
@@ -338,6 +344,8 @@ static void set_core_options()
         {NULL}
     };
     #undef DECILE
+    #undef D_PERCENT
+    #undef D_PX
 
     // check options version
     unsigned core_options_version=0;
@@ -361,7 +369,7 @@ static void set_core_options()
             variables[i].key = option->key;
 
             size_t buffer_size = write_legacy_option(NULL, 0, option);
-            char* buffer = malloc(buffer_size + 1);            
+            char* buffer = malloc(buffer_size + 1);
             write_legacy_option(buffer, buffer_size, option);
             variables[i].value = buffer;
         }
@@ -451,29 +459,31 @@ static void RETRO_CALLCONV retro_audio_callback(void)
 void RETRO_CALLCONV retro_frame_time_callback(retro_usec_t usec)
 {
     frametime_usec = usec;
+    monotonic_time += usec;
 }
 
 static void RETRO_CALLCONV retro_upload_audio()
 {
     static size_t remaining_frames_in_buffer=0;
-
+    static size_t remaining_frames_pos=0;
     if (remaining_frames_in_buffer)
     {
-        remaining_frames_in_buffer -= audio_batch_cb((int16_t*)audio_mixbuf + remaining_frames_in_buffer - audio_mixbuf_frames, remaining_frames_in_buffer);
+        size_t uploaded = audio_batch_cb((int16_t*)audio_mixbuf + remaining_frames_pos, remaining_frames_in_buffer);
+        remaining_frames_in_buffer -= uploaded;
+        remaining_frames_pos += uploaded;
         if (remaining_frames_in_buffer)
         {
             return;
         }
     }
 
-    uint64_t sample_rate = last_av_info.timing.sample_rate;
+    uint64_t sample_rate = last_av_info.timing.sample_rate + 0.5;
 
-    int64_t audio_upload_usec=1000000/fps_value;
+    int64_t audio_upload_usec=1000000/60;
     if (last_av_info.timing.fps>0)
     {
-        audio_upload_usec = (int64_t)(1000000.0/last_av_info.timing.fps);
+        audio_upload_usec = (int64_t)(1000000.0/last_av_info.timing.fps + 0.5);
     }
-
 
     static size_t remaining_frames=0;
 
@@ -493,6 +503,7 @@ static void RETRO_CALLCONV retro_upload_audio()
         if (submitted < chunk)
         {
             remaining_frames_in_buffer = chunk - submitted;
+            remaining_frames_pos = submitted;
             break;
         }
     }
@@ -964,8 +975,7 @@ void retro_run(void)
     {
         int sample_rate = sdl_libretro_get_sample_rate();
 
-        if (s->w != last_av_info.geometry.base_width ||  s->h != last_av_info.geometry.base_height || fps_value>last_av_info.timing.fps ||
-            last_av_info.timing.sample_rate != sample_rate)
+        if (s->w != last_av_info.geometry.base_width ||  s->h != last_av_info.geometry.base_height || last_av_info.timing.sample_rate != sample_rate)
         {
             last_av_info.geometry.base_width = s->w;
             last_av_info.geometry.base_height = s->h;
@@ -980,12 +990,6 @@ void retro_run(void)
             if (s->h > last_av_info.geometry.max_height)
             {
                 last_av_info.geometry.max_height = s->h;
-                submit_new_avinfo = true;
-            }
-
-            if (fps_value>last_av_info.timing.fps)
-            {
-                last_av_info.timing.fps = fps_value;
                 submit_new_avinfo = true;
             }
 

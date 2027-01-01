@@ -127,6 +127,50 @@ jobs:
       with:
         name: bennugd_libretro.switch-libnx.Release
         path: ${{ steps.strings.outputs.build-output-dir }}/bennugd_libretro_libnx.nro
+  WiiU-build:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitppc:20251231
+    steps:
+    - uses: actions/checkout@v4
+    - name: Trust workspace for git
+      run: git config --system --add safe.directory "$GITHUB_WORKSPACE"
+    - name: build and install rpx tool
+      run: |
+        apt-get install -y --no-install-recommends zlib1g-dev
+        git clone --recursive https://github.com/yawut/wiiurpxtool-ng
+        cd wiiurpxtool-ng
+        mkdir build
+        cd build
+        cmake ..
+        cmake --build .
+        cp ./wiiurpxtool-ng /usr/bin/wiiurpxtool
+    - name: Set reusable strings
+      # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.
+      id: strings
+      shell: bash
+      run: |
+        echo "build-output-dir=$GITHUB_WORKSPACE/build" >> "$GITHUB_OUTPUT"
+    - name: Configure CMake
+      # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
+      # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
+      run: >
+        cmake -B ${{ steps.strings.outputs.build-output-dir }}
+        -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/WiiU.cmake
+        -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_WARN_DEPRECATED=false
+        -DUSE_WOLFSSL=1
+        -DWOLFSSL_SINGLE_THREADED=On
+        -DBUILD_CRYPTONLY=Off
+        -S $GITHUB_WORKSPACE
+    - name: Build
+      run: cmake --build ${{ steps.strings.outputs.build-output-dir }}
+    - name: Achive build results
+      uses: actions/upload-artifact@v4
+      with:
+        name: bennugd_libretro.wiiu.Release
+        path: ${{ steps.strings.outputs.build-output-dir }}/bennugd_libretro.rpx
+
 
   master-branch-release:
     runs-on: ubuntu-latest

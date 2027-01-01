@@ -266,6 +266,7 @@ void string_dump( void ( *wlog )( const char *fmt, ... ) )
 
 const char * string_get( int code )
 {
+    //debug_output("string_get code=%d, string_allocated=%d\n", code, string_allocated);
     assert( code < string_allocated && code >= 0 ) ;
     return string_ptr[code] ;
 }
@@ -331,6 +332,8 @@ void string_load( void * fp, int ostroffs, int ostrdata, int nstrings, int total
 
 void string_use( int code )
 {
+    assert(code>=0);
+    assert(code<string_allocated);
     string_uct[code]++ ;
 }
 
